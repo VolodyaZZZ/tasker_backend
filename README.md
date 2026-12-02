@@ -20,7 +20,7 @@ REST API каталога акций и челленджей на Node.js 22+, E
 |---|---|
 | `POST /auth/register/user` | `email`, `password`, `full_name`, опционально `phone` |
 | `POST /auth/register/company` | `email`, `password`, `name`, `bin`, опционально `contact_phone` |
-| `POST /auth/login` | `role` (`user`, `company`, `admin`), `email`, `password`. Как и регистрация, возвращает `{token, account}` |
+| `POST /auth/login` | `email`, `password` (роль определяется по аккаунту). Как и регистрация, возвращает `{token, account}` |
 | `GET /me` | Текущий аккаунт |
 | `GET /promotions` | Каталог действующих акций. Фильтры `q` по названию и `company_id` |
 | `GET /promotions/:id`, `GET /companies/:id` | Страница акции или компании |

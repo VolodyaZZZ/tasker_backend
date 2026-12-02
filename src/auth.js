@@ -2,7 +2,7 @@ import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { query } from './db.js';
-import { HttpError, bin, choice, email, optional, password, string } from './validation.js';
+import { HttpError, bin, email, optional, password, string } from './validation.js';
 
 const selectUser = 'id, email, role, full_name, phone, is_blocked';
 const selectCompany = 'id, email, name, bin, contact_phone, status';
@@ -19,8 +19,14 @@ function session(account, role) {
   };
 }
 
+async function assertEmailFree(address, table) {
+  const { rowCount } = await query(`SELECT 1 FROM ${table} WHERE email = $1`, [address]);
+  if (rowCount) throw new HttpError(409, 'Record already exists');
+}
+
 authRoutes.post('/register/user', async (req, res) => {
   const body = req.body ?? {};
+  await assertEmailFree(email(body.email), 'companies');
   const values = [email(body.email), string(body.full_name, 'full_name', 150), optional(body.phone, 'phone', 20)];
   const hash = await bcrypt.hash(password(body.password), 12);
   const { rows: [account] } = await query(
@@ -32,6 +38,7 @@ authRoutes.post('/register/user', async (req, res) => {
 
 authRoutes.post('/register/company', async (req, res) => {
   const body = req.body ?? {};
+  await assertEmailFree(email(body.email), 'users');
   const values = [
     email(body.email), string(body.name, 'name', 200), bin(body.bin),
     optional(body.contact_phone, 'contact_phone', 20)
@@ -46,18 +53,35 @@ authRoutes.post('/register/company', async (req, res) => {
 
 authRoutes.post('/login', async (req, res) => {
   const body = req.body ?? {};
-  const role = choice(body.role, 'role', ['user', 'admin', 'company']);
   const address = email(body.email);
   const secret = password(body.password);
-  const { rows: [record] } = role === 'company'
-    ? await query(`SELECT ${selectCompany}, password_hash FROM companies WHERE email = $1`, [address])
-    : await query(`SELECT ${selectUser}, password_hash FROM users WHERE email = $1 AND role = $2`, [address, role]);
 
-  const valid = await bcrypt.compare(secret, record?.password_hash ?? dummyHash);
-  if (!record || !valid) throw new HttpError(401, 'Invalid credentials');
-  const { password_hash, ...account } = record;
+  // Роль определяется по аккаунту: сначала users (user/admin), затем companies.
+  const { rows: [userRecord] } = await query(
+    `SELECT ${selectUser}, password_hash FROM users WHERE email = $1`, [address]
+  );
+  const { rows: [companyRecord] } = await query(
+    `SELECT ${selectCompany}, password_hash FROM companies WHERE email = $1`, [address]
+  );
+
+  // Пароль сверяется с каждой найденной записью (или с фиктивным хешем, если записей нет),
+  // чтобы время ответа не выдавало, где зарегистрирован email.
+  const candidates = [
+    userRecord && { record: userRecord, role: userRecord.role },
+    companyRecord && { record: companyRecord, role: 'company' }
+  ].filter(Boolean);
+  let match = null;
+  for (const candidate of candidates.length ? candidates : [{ record: null }]) {
+    if (await bcrypt.compare(secret, candidate.record?.password_hash ?? dummyHash) && candidate.record) {
+      match = candidate;
+      break;
+    }
+  }
+  if (!match) throw new HttpError(401, 'Invalid credentials');
+
+  const { password_hash, ...account } = match.record;
   if (account.is_blocked || account.status === 'blocked') throw new HttpError(403, 'Account blocked');
-  res.json(session(account, role));
+  res.json(session(account, match.role));
 });
 
 export function requireRole(...roles) {

@@ -43,7 +43,7 @@ test('catalog, review rating and complaint moderation', {
   await pool.query("INSERT INTO users (email, full_name, password_hash, role) VALUES ($1, 'Admin', $2, 'admin')", [
     email, await bcrypt.hash(password, 4)
   ]);
-  const admin = await api('POST', '/auth/login', 200, null, { role: 'admin', email, password });
+  const admin = await api('POST', '/auth/login', 200, null, { email, password });
   const company = await api('POST', '/auth/register/company', 201, null, {
     name: 'Sample Company', email: 'company@example.test', password, bin: '123456789013'
   });
