@@ -35,7 +35,14 @@ function changePromotion(req, work) {
 companyRoutes.get('/dashboard', async (req, res) => {
   const [stats, promotions, reviews] = await Promise.all([
     query('SELECT rating, review_count, approved_report_count FROM v_company_stats WHERE company_id = $1', [req.account.id]),
-    query('SELECT * FROM promotions WHERE company_id = $1 ORDER BY id DESC LIMIT $2 OFFSET $3', [req.account.id, ...page(req.query)]),
+    query(
+      `SELECT p.*,
+         (SELECT count(*)::int FROM participations pa WHERE pa.promotion_id = p.id) AS participant_count,
+         (SELECT count(*)::int FROM reviews r JOIN participations pa ON pa.id = r.participation_id
+           WHERE pa.promotion_id = p.id) AS review_count
+       FROM promotions p WHERE p.company_id = $1 ORDER BY p.id DESC LIMIT $2 OFFSET $3`,
+      [req.account.id, ...page(req.query)]
+    ),
     query('SELECT * FROM v_reviews WHERE company_id = $1 ORDER BY created_at DESC, id DESC LIMIT 10', [req.account.id])
   ]);
   res.json({ company: req.account, ...first(stats), report_block_threshold: 3, promotions: promotions.rows, recent_reviews: reviews.rows });
