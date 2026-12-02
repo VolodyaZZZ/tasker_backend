@@ -9,7 +9,8 @@ adminRoutes.get('/dashboard', async (_req, res) => {
     `SELECT (SELECT count(*)::integer FROM companies WHERE status = 'pending') AS pending_companies,
             (SELECT count(*)::integer FROM promotions WHERE status = 'pending') AS pending_promotions,
             (SELECT count(*)::integer FROM reports WHERE status = 'open') AS open_reports,
-            (SELECT count(*)::integer FROM users WHERE role = 'user' AND is_blocked) AS blocked_users`
+            (SELECT count(*)::integer FROM users WHERE role = 'user' AND is_blocked) AS blocked_users,
+            (SELECT count(*)::integer FROM companies WHERE status = 'blocked') AS blocked_companies`
   )));
 });
 
@@ -26,8 +27,10 @@ const queues = {
   },
   reports: {
     statuses: ['open', 'approved', 'rejected'],
-    sql: `SELECT r.*, p.title AS promotion_title, p.company_id, c.name AS company_name, s.approved_report_count
-          FROM reports r JOIN promotions p ON p.id = r.promotion_id JOIN companies c ON c.id = p.company_id
+    sql: `SELECT r.*, u.full_name AS reporter_name, p.title AS promotion_title, p.company_id,
+                 c.name AS company_name, s.approved_report_count
+          FROM reports r JOIN users u ON u.id = r.reporter_id
+          JOIN promotions p ON p.id = r.promotion_id JOIN companies c ON c.id = p.company_id
           JOIN v_company_stats s ON s.company_id = c.id WHERE r.status = $1`
   }
 };

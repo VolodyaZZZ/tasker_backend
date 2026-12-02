@@ -15,7 +15,7 @@ const upload = multer({
   limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 2, fieldSize: 12000 }
 });
 const reportReasons = [
-  'impossible_requirements', 'personal_data_collection', 'suspected_fraud',
+  'reward_not_given', 'impossible_requirements', 'personal_data_collection', 'suspected_fraud',
   'branch_closed_or_missing', 'wrong_reward_info', 'other'
 ];
 
@@ -23,8 +23,9 @@ userRoutes.get('/dashboard', async (req, res) => {
   const pagination = [req.account.id, ...page(req.query)];
   const [activity, reports, counts] = await Promise.all([
     query(`SELECT pt.id AS participation_id, pt.joined_at, pt.promotion_id, p.title AS promotion_title,
-                  r.id AS review_id, r.rating, r.comment, r.photo_path
+                  c.name AS company_name, r.id AS review_id, r.rating, r.comment, r.photo_path
            FROM participations pt JOIN promotions p ON p.id = pt.promotion_id
+           JOIN companies c ON c.id = p.company_id
            LEFT JOIN reviews r ON r.participation_id = pt.id
            WHERE pt.user_id = $1 ORDER BY pt.joined_at DESC, pt.id DESC LIMIT $2 OFFSET $3`, pagination),
     query(`SELECT id, promotion_id, reason_type, description, status, admin_comment, created_at, resolved_at

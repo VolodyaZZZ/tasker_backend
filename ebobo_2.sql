@@ -15,6 +15,7 @@ CREATE TYPE report_status    AS ENUM ('open', 'approved', 'rejected');
 
 -- Причины жалобы (русские подписи хранятся на фронте)
 CREATE TYPE report_reason_type AS ENUM (
+  'reward_not_given',          -- Награда не выдана
   'impossible_requirements',   -- Невыполнимые требования
   'personal_data_collection',  -- Сбор личных данных
   'suspected_fraud',           -- Подозрение на мошенничество
