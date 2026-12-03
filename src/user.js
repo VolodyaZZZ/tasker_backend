@@ -28,7 +28,7 @@ userRoutes.get('/dashboard', async (req, res) => {
            JOIN companies c ON c.id = p.company_id
            LEFT JOIN reviews r ON r.participation_id = pt.id
            WHERE pt.user_id = $1 ORDER BY pt.joined_at DESC, pt.id DESC LIMIT $2 OFFSET $3`, pagination),
-    query(`SELECT id, promotion_id, reason_type, description, status, admin_comment, created_at, resolved_at
+    query(`SELECT id, promotion_id, reason_type, description, status, admin_comment, created_at
            FROM reports WHERE reporter_id = $1 ORDER BY id DESC LIMIT $2 OFFSET $3`, pagination),
     query(`SELECT count(*)::integer AS participation_count, count(r.id)::integer AS review_count,
                   (SELECT count(*)::integer FROM reports WHERE reporter_id = $1) AS report_count

@@ -57,9 +57,16 @@ test('catalog, review rating and complaint moderation', {
   const companyId = company.account.id;
   assert.equal((await api('GET', '/company/dashboard', 200, company.token)).rating, null);
   const promotion = await api('POST', '/company/promotions', 201, company.token, {
-    title: 'Sample Challenge', description: 'Do the challenge', source_url: 'https://example.test/challenge'
+    title: 'Sample Challenge', description: 'Do the challenge', source_url: 'https://example.test/challenge',
+    address: '  ', reward: 'Free coffee',
+    starts_at: '2020-01-01T00:00:00+05:00', ends_at: '2099-01-01T00:00:00+05:00'
   });
   const promotionId = promotion.id;
+  assert.equal(promotion.address, 'онлайн');
+  assert.equal(promotion.reward, 'Free coffee');
+  await api('POST', '/company/promotions', 400, company.token, {
+    title: 'No dates', description: 'Missing dates', source_url: 'https://example.test/challenge'
+  });
   await api('POST', `/company/promotions/${promotionId}/submit`, 403, company.token);
   await api('PATCH', `/admin/companies/${companyId}/status`, 200, admin.token, { status: 'approved' });
   await api('POST', `/company/promotions/${promotionId}/submit`, 200, company.token);
@@ -96,6 +103,9 @@ test('catalog, review rating and complaint moderation', {
     }
   )));
   assert.ok((await api('GET', '/admin/reports', 200, admin.token)).some(({ id }) => id === reports[0].id));
+  const details = await api('GET', `/admin/reports/${reports[0].id}`, 200, admin.token);
+  assert.equal(details.promotion_id, promotionId);
+  assert.ok(details.photo_path);
   await Promise.all(reports.map(({ id }) => api(
     'PATCH', `/admin/reports/${id}/resolve`, 200, admin.token, {
       status: 'approved', admin_comment: 'Confirmed on review'

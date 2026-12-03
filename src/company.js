@@ -5,14 +5,14 @@ import { HttpError, first, id, optional, page, string } from './validation.js';
 export const companyRoutes = Router();
 
 function promotionBody(body = {}) {
+  const address = typeof body.address === 'string' ? body.address.trim() : body.address;
   const source = string(body.source_url, 'source_url', 2048);
   const url = URL.parse(source);
   if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
     throw new HttpError(400, 'Source URL must use HTTP or HTTPS');
   }
   const dates = ['starts_at', 'ends_at'].map((field) => {
-    const value = optional(body[field], field, 50);
-    if (value === null) return null;
+    const value = string(body[field], field, 50);
     if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:\d\d)$/.test(value) || !Number.isFinite(Date.parse(value))) {
       throw new HttpError(400, `Invalid ${field}; use ISO 8601 with a timezone`);
     }
@@ -20,7 +20,8 @@ function promotionBody(body = {}) {
   });
   return [
     string(body.title, 'title', 200), string(body.description, 'description', 10000),
-    optional(body.conditions, 'conditions', 10000), optional(body.address, 'address', 500), url.href, ...dates
+    optional(body.conditions, 'conditions', 10000), optional(address, 'address', 500) ?? 'онлайн', url.href, ...dates,
+    optional(body.reward, 'reward', 200)
   ];
 }
 
@@ -51,8 +52,8 @@ companyRoutes.get('/dashboard', async (req, res) => {
 companyRoutes.post('/promotions', async (req, res) => {
   const values = promotionBody(req.body ?? {});
   const result = await changePromotion(req, (client) => client.query(
-    `INSERT INTO promotions (company_id, title, description, conditions, address, source_url, starts_at, ends_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`, [req.account.id, ...values]
+    `INSERT INTO promotions (company_id, title, description, conditions, address, source_url, starts_at, ends_at, reward)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`, [req.account.id, ...values]
   ));
   res.status(201).json(first(result));
 });
@@ -67,7 +68,7 @@ companyRoutes.put('/promotions/:id', async (req, res) => {
   const values = promotionBody(req.body ?? {});
   const result = await changePromotion(req, (client) => client.query(
     `UPDATE promotions SET title = $3, description = $4, conditions = $5, address = $6,
-       source_url = $7, starts_at = $8, ends_at = $9, status = 'draft'
+       source_url = $7, starts_at = $8, ends_at = $9, reward = $10, status = 'draft'
      WHERE id = $1 AND company_id = $2 AND status IN ('draft', 'pending', 'approved', 'rejected')
      RETURNING *`, [id(req.params.id), req.account.id, ...values]
   ));

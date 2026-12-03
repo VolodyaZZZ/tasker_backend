@@ -55,12 +55,13 @@ CREATE TABLE promotions (
   title         VARCHAR(200)     NOT NULL,
   description   TEXT             NOT NULL,
   conditions    TEXT,
-  address       TEXT,
+  address       TEXT             NOT NULL DEFAULT 'онлайн',
+  reward        VARCHAR(200),
   source_url    TEXT             NOT NULL,
   status        promotion_status NOT NULL DEFAULT 'draft',
-  starts_at     TIMESTAMPTZ,
-  ends_at       TIMESTAMPTZ,
-  CHECK (starts_at IS NULL OR ends_at IS NULL OR ends_at > starts_at)
+  starts_at     TIMESTAMPTZ      NOT NULL,
+  ends_at       TIMESTAMPTZ      NOT NULL,
+  CHECK (ends_at > starts_at)
 );
 
 -- ===== Участие =====
@@ -85,12 +86,10 @@ CREATE TABLE reports (
   status         report_status      NOT NULL DEFAULT 'open',
   admin_comment  TEXT,
   resolved_by    INT REFERENCES users(id) ON DELETE SET NULL,
-  resolved_at    TIMESTAMPTZ,
   created_at     TIMESTAMPTZ        NOT NULL DEFAULT now(),
   UNIQUE (promotion_id, reporter_id),
   CHECK (status = 'open'
-         OR (admin_comment IS NOT NULL AND char_length(btrim(admin_comment)) > 0
-             AND resolved_at IS NOT NULL))
+         OR (admin_comment IS NOT NULL AND char_length(btrim(admin_comment)) > 0))
 );
 
 -- Автоблокировка: 3 жалобы, подтверждённые админом (status = 'approved'),

@@ -43,6 +43,18 @@ for (const [name, { statuses, sql }] of Object.entries(queues)) {
   });
 }
 
+adminRoutes.get('/reports/:id', async (req, res) => {
+  res.json(first(await query(
+    `SELECT r.*, u.full_name AS reporter_name, p.title AS promotion_title, p.company_id,
+            c.name AS company_name, s.approved_report_count,
+            (SELECT rv.photo_path FROM reviews rv JOIN participations pt ON pt.id = rv.participation_id
+              WHERE pt.user_id = r.reporter_id AND pt.promotion_id = r.promotion_id) AS photo_path
+     FROM reports r JOIN users u ON u.id = r.reporter_id
+     JOIN promotions p ON p.id = r.promotion_id JOIN companies c ON c.id = p.company_id
+     JOIN v_company_stats s ON s.company_id = c.id WHERE r.id = $1`, [id(req.params.id)]
+  )));
+});
+
 adminRoutes.get('/users', async (req, res) => {
   const { rows } = await query(
     "SELECT id, email, full_name, phone, is_blocked FROM users WHERE role = 'user' ORDER BY id DESC LIMIT $1 OFFSET $2",
@@ -92,7 +104,7 @@ adminRoutes.patch('/reports/:id/resolve', async (req, res) => {
   const status = choice(req.body?.status, 'status', ['approved', 'rejected']);
   const comment = string(req.body?.admin_comment, 'admin_comment', 5000);
   res.json(first(await query(
-    `UPDATE reports SET status = $2, admin_comment = $3, resolved_by = $4, resolved_at = now()
+    `UPDATE reports SET status = $2, admin_comment = $3, resolved_by = $4
      WHERE id = $1 AND status = 'open' RETURNING *`, [reportId, status, comment, req.account.id]
   )));
 });

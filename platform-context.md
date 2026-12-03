@@ -1,6 +1,6 @@
 # Контекст проекта: платформа акций и челленджей (Tasker)
 
-_Источники: «Жизненный цикл SDLC» (docx), «Топология и архитектура платформы акций» (PDF, 7 слайдов), ebobo.sql (схема БД, версия 2 от 2026-11-19). Дата записи: 2026-11-11, обновлено 2026-11-19._
+_Источники: «Жизненный цикл SDLC» (docx), «Топология и архитектура платформы акций» (PDF, 7 слайдов), ebobo.sql (схема БД, версия 2 от 2026-11-19). Дата записи: 2026-11-11, обновлено 2026-11-19. Схема БД (раздел 15) и открытые вопросы актуализированы 2026-12-03; точный контракт API — в README.md._
 
 ## 1. Суть проекта
 - Веб-сайт, где пользователи ищут акции и челленджи и получают за них вознаграждение.
@@ -101,8 +101,8 @@ _Источники: «Жизненный цикл SDLC» (docx), «Тополо
 ### Решения по БД (2026-11-19)
 - Запись в `participations` создаётся только если пользователь поучаствовал → **поля status у участия нет** (joined/passed/failed убраны).
 - **Компания — отдельный вид пользователя, хранится в своей таблице `companies`.** Связь «один пользователь = одна компания» через `user_id` владелец НЕ хочет; таблица компаний остаётся как в исходной схеме.
-- В `promotions` **нет поля типа** (акция/челлендж): само задание в `description`, условия выполнения в отдельном поле `conditions`. **Добавлено поле `address`** (необязательное). **`source_url` обязателен.**
-- **Пожаловаться может любой пользователь**, даже если не участвовал в акции. Причины `reward_not_given` в списке нет.
+- В `promotions` **нет поля типа** (акция/челлендж): само задание в `description`, условия выполнения в отдельном поле `conditions`. Поле `address`: если не указано, сохраняется «онлайн». Есть поле `reward`; даты начала и окончания обязательны (2026-12-03). **`source_url` обязателен.**
+- **Пожаловаться может любой пользователь**, даже если не участвовал в акции. Причина `reward_not_given` («Награда не выдана») есть в списке.
 - В отзыве **нет типа награды/`proof_subject`**: пользователь добавляет фото участия, описание и оценку.
 
 ### Награда, отзывы и жалобы (бизнес-логика)
@@ -117,9 +117,9 @@ _Источники: «Жизненный цикл SDLC» (docx), «Тополо
 ## 11. Открытые вопросы
 - Какая именно награда (промокод, скидка, подарок) и как пользователь её получает — механика на стороне компании, на платформе не отслеживается?
 - Сбрасывается ли счётчик подтверждённых жалоб, может ли заблокированная компания быть разблокирована админом.
-- Как вход под ролью `company` связан со строкой в `companies` (сейчас в схеме связи нет; возможно, логин/пароль хранить в самой `companies`).
+- ~~Вход компании~~ — решено: email и password_hash хранятся в `companies`.
 - Участие и отзыв теперь 1:1 (создаются вместе). Оставлять две таблицы (6 по архитектуре) или слить `participations` в `reviews` (будет 5)? Если участие создаётся вместе с отзывом, макет кабинета пользователя (история со статусами и кнопкой «Оставить отзыв») нужно поправить.
-- Сделать `promotions.address` обязательным или оставить необязательным (онлайн-челленджи).
+- ~~Адрес объявления~~ — решено: пустой адрес сохраняется как «онлайн».
 
 ## 12. Правила работы над дизайном (Figma)
 Порядок, заданный владельцем:
@@ -169,20 +169,20 @@ _Источники: «Жизненный цикл SDLC» (docx), «Тополо
 ## 15. База данных: схема ebobo.sql (PostgreSQL, версия 2 от 2026-11-19)
 Запуск: `psql -v ON_ERROR_STOP=1 -U postgres -d ebobo -f ebobo.sql`. Скрипт в одной транзакции (`BEGIN … COMMIT`). Расширения: citext, pgcrypto (pgcrypto не используется — bcrypt на Node). Схема ещё не прогонялась на реальной БД.
 
-**ENUM-типы:** user_role (user, company, admin); company_status (pending, approved, rejected, blocked); promotion_status (draft, pending, approved, rejected, hidden, finished); report_status (open, approved, rejected); report_reason_type (impossible_requirements, personal_data_collection, suspected_fraud, branch_closed_or_missing, wrong_reward_info, other).
+**ENUM-типы:** user_role (user, company, admin); company_status (pending, approved, rejected, blocked); promotion_status (draft, pending, approved, rejected, hidden, finished); report_status (open, approved, rejected); report_reason_type (reward_not_given, impossible_requirements, personal_data_collection, suspected_fraud, branch_closed_or_missing, wrong_reward_info, other).
 
-Русские подписи причин жалоб (на фронте): impossible_requirements — «Невыполнимые требования»; personal_data_collection — «Сбор личных данных»; suspected_fraud — «Подозрение на мошенничество»; branch_closed_or_missing — «Филиал закрыт или не существует»; wrong_reward_info — «Не правильно указана награда»; other — «Другое».
+Русские подписи причин жалоб (на фронте): reward_not_given — «Награда не выдана»; impossible_requirements — «Невыполнимые требования»; personal_data_collection — «Сбор личных данных»; suspected_fraud — «Подозрение на мошенничество»; branch_closed_or_missing — «Филиал закрыт или не существует»; wrong_reward_info — «Не правильно указана награда»; other — «Другое».
 
 **6 таблиц** (все PK `INT GENERATED ALWAYS AS IDENTITY`):
 - `users`: email CITEXT UNIQUE, password_hash, role, full_name, phone, is_blocked.
-- `companies`: name, bin CHAR(12) UNIQUE (CHECK 12 цифр), contact_phone, status. Связи с users нет.
-- `promotions`: company_id → companies (CASCADE), title, description (само задание), conditions (условия выполнения), address (необязательный), source_url NOT NULL, status, starts_at, ends_at (CHECK ends_at > starts_at).
+- `companies`: name, bin CHAR(12) UNIQUE (CHECK 12 цифр), contact_phone, email, password_hash, status. Связи с users нет.
+- `promotions`: company_id → companies (CASCADE), title, description (само задание), conditions (условия выполнения), address (NOT NULL, по умолчанию «онлайн»), reward (до 200, необязательно), source_url NOT NULL, status, starts_at и ends_at (NOT NULL, CHECK ends_at > starts_at).
 - `participations`: user_id → users, promotion_id → promotions, joined_at; UNIQUE(user_id, promotion_id). Статуса нет.
-- `reports`: promotion_id → promotions, reporter_id → users, reason_type (report_reason_type NOT NULL), description TEXT NOT NULL (≥10 символов), status (open/approved/rejected), admin_comment, resolved_by → users, resolved_at, created_at; UNIQUE(promotion_id, reporter_id). CHECK: если статус не `open`, то admin_comment и resolved_at обязательны. Бэк сам заполняет resolved_at/resolved_by.
+- `reports`: promotion_id → promotions, reporter_id → users, reason_type (report_reason_type NOT NULL), description TEXT NOT NULL (≥10 символов), status (open/approved/rejected), admin_comment, resolved_by → users, created_at; UNIQUE(promotion_id, reporter_id). CHECK: если статус не `open`, то admin_comment обязателен. Бэк сам заполняет resolved_by.
 - `reviews`: participation_id → participations (UNIQUE, 1 отзыв на участие), rating 1–5, comment, photo_path NOT NULL (CHECK jpg/jpeg/png/webp), created_at.
 
 **Триггер** `trg_reports_autoblock` (AFTER UPDATE OF status на reports): когда жалоба становится `approved`, считаются одобренные жалобы на акции этой компании; при ≥3 компания получает status `blocked`. Если логику решат делать на бэке, триггер можно удалить.
 **Представление** `v_reviews`: отзыв + user_id, author_name, promotion_id/title, company_id (для рейтинга компании).
 **Индексы:** promotions(status), promotions(company_id), participations(promotion_id), participations(user_id), reports(status), companies(status).
 
-Убрано по решению владельца: тип акции, participation_status, review_proof_subject и поле proof_subject, причина reward_not_given, триггер проверки отзыва, связь companies.user_id.
+Убрано по решению владельца: тип акции, participation_status, review_proof_subject и поле proof_subject, триггер проверки отзыва, связь companies.user_id.
