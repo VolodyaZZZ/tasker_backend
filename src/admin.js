@@ -9,14 +9,13 @@ adminRoutes.get('/dashboard', async (_req, res) => {
     `SELECT (SELECT count(*)::integer FROM companies WHERE status = 'pending') AS pending_companies,
             (SELECT count(*)::integer FROM promotions WHERE status = 'pending') AS pending_promotions,
             (SELECT count(*)::integer FROM reports WHERE status = 'open') AS open_reports,
-            (SELECT count(*)::integer FROM users WHERE role = 'user' AND is_blocked) AS blocked_users,
             (SELECT count(*)::integer FROM companies WHERE status = 'blocked') AS blocked_companies`
   )));
 });
 
 const queues = {
   companies: {
-    statuses: ['pending', 'approved', 'rejected', 'blocked'],
+    statuses: ['pending', 'approved', 'blocked'],
     sql: `SELECT c.id, c.name, c.bin, c.email, c.contact_phone, c.status,
                  s.rating, s.review_count, s.approved_report_count
           FROM companies c JOIN v_company_stats s ON s.company_id = c.id WHERE c.status = $1`
@@ -57,26 +56,17 @@ adminRoutes.get('/reports/:id', async (req, res) => {
 
 adminRoutes.get('/users', async (req, res) => {
   const { rows } = await query(
-    "SELECT id, email, full_name, phone, is_blocked FROM users WHERE role = 'user' ORDER BY id DESC LIMIT $1 OFFSET $2",
+    "SELECT id, email, full_name, phone FROM users WHERE role = 'user' ORDER BY id DESC LIMIT $1 OFFSET $2",
     page(req.query)
   );
   res.json(rows);
 });
 
-adminRoutes.patch('/users/:id', async (req, res) => {
-  const blocked = req.body?.is_blocked;
-  if (typeof blocked !== 'boolean') throw new HttpError(400, 'is_blocked must be a boolean');
-  res.json(first(await query(
-    "UPDATE users SET is_blocked = $2 WHERE id = $1 AND role = 'user' RETURNING id, is_blocked",
-    [id(req.params.id), blocked]
-  )));
-});
-
 adminRoutes.patch('/companies/:id/status', async (req, res) => {
-  const status = choice(req.body?.status, 'status', ['approved', 'rejected', 'blocked']);
+  const status = choice(req.body?.status, 'status', ['approved', 'blocked']);
   res.json(first(await query(
     `UPDATE companies SET status = $2::company_status WHERE id = $1 AND
-       (status = 'pending' OR ($2::company_status = 'blocked' AND status IN ('approved', 'rejected'))) RETURNING id, status`,
+       (status = 'pending' OR ($2::company_status = 'blocked' AND status = 'approved')) RETURNING id, status`,
     [id(req.params.id), status]
   )));
 });

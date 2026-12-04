@@ -9,7 +9,7 @@ CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
 -- ===== Типы =====
 CREATE TYPE user_role        AS ENUM ('user', 'company', 'admin');
-CREATE TYPE company_status   AS ENUM ('pending', 'approved', 'rejected', 'blocked');
+CREATE TYPE company_status   AS ENUM ('pending', 'approved', 'blocked');
 CREATE TYPE promotion_status AS ENUM ('draft', 'pending', 'approved', 'rejected', 'hidden', 'finished');
 CREATE TYPE report_status    AS ENUM ('open', 'approved', 'rejected');
 
@@ -32,7 +32,7 @@ CREATE TABLE users (
   role           user_role    NOT NULL DEFAULT 'user',
   full_name      VARCHAR(150) NOT NULL,
   phone          VARCHAR(20),
-  is_blocked     BOOLEAN      NOT NULL DEFAULT FALSE
+  avatar_path    TEXT
 );
 
 -- ===== Компании =====
@@ -44,7 +44,8 @@ CREATE TABLE companies (
   email         CITEXT       UNIQUE,
   password_hash TEXT,
   CHECK ((email IS NULL) = (password_hash IS NULL)),
-  status        company_status NOT NULL DEFAULT 'pending'
+  status        company_status NOT NULL DEFAULT 'pending',
+  logo_path     TEXT
 );
 
 -- ===== Акции / челленджи =====
@@ -57,7 +58,7 @@ CREATE TABLE promotions (
   conditions    TEXT,
   address       TEXT             NOT NULL DEFAULT 'онлайн',
   reward        VARCHAR(200),
-  source_url    TEXT             NOT NULL,
+  source_url    TEXT,
   status        promotion_status NOT NULL DEFAULT 'draft',
   starts_at     TIMESTAMPTZ      NOT NULL,
   ends_at       TIMESTAMPTZ      NOT NULL,

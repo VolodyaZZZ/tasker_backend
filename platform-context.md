@@ -169,12 +169,12 @@ _Источники: «Жизненный цикл SDLC» (docx), «Тополо
 ## 15. База данных: схема ebobo.sql (PostgreSQL, версия 2 от 2026-11-19)
 Запуск: `psql -v ON_ERROR_STOP=1 -U postgres -d ebobo -f ebobo.sql`. Скрипт в одной транзакции (`BEGIN … COMMIT`). Расширения: citext, pgcrypto (pgcrypto не используется — bcrypt на Node). Схема ещё не прогонялась на реальной БД.
 
-**ENUM-типы:** user_role (user, company, admin); company_status (pending, approved, rejected, blocked); promotion_status (draft, pending, approved, rejected, hidden, finished); report_status (open, approved, rejected); report_reason_type (reward_not_given, impossible_requirements, personal_data_collection, suspected_fraud, branch_closed_or_missing, wrong_reward_info, other).
+**ENUM-типы:** user_role (user, company, admin); company_status (pending, approved, blocked); promotion_status (draft, pending, approved, rejected, hidden, finished); report_status (open, approved, rejected); report_reason_type (reward_not_given, impossible_requirements, personal_data_collection, suspected_fraud, branch_closed_or_missing, wrong_reward_info, other).
 
 Русские подписи причин жалоб (на фронте): reward_not_given — «Награда не выдана»; impossible_requirements — «Невыполнимые требования»; personal_data_collection — «Сбор личных данных»; suspected_fraud — «Подозрение на мошенничество»; branch_closed_or_missing — «Филиал закрыт или не существует»; wrong_reward_info — «Не правильно указана награда»; other — «Другое».
 
 **6 таблиц** (все PK `INT GENERATED ALWAYS AS IDENTITY`):
-- `users`: email CITEXT UNIQUE, password_hash, role, full_name, phone, is_blocked.
+- `users`: email CITEXT UNIQUE, password_hash, role, full_name, phone.
 - `companies`: name, bin CHAR(12) UNIQUE (CHECK 12 цифр), contact_phone, email, password_hash, status. Связи с users нет.
 - `promotions`: company_id → companies (CASCADE), title, description (само задание), conditions (условия выполнения), address (NOT NULL, по умолчанию «онлайн»), reward (до 200, необязательно), source_url NOT NULL, status, starts_at и ends_at (NOT NULL, CHECK ends_at > starts_at).
 - `participations`: user_id → users, promotion_id → promotions, joined_at; UNIQUE(user_id, promotion_id). Статуса нет.

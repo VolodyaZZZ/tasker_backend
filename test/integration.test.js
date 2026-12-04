@@ -67,6 +67,11 @@ test('catalog, review rating and complaint moderation', {
   await api('POST', '/company/promotions', 400, company.token, {
     title: 'No dates', description: 'Missing dates', source_url: 'https://example.test/challenge'
   });
+  const noSource = await api('POST', '/company/promotions', 201, company.token, {
+    title: 'No source', description: 'Source is optional', source_url: '  ',
+    starts_at: '2020-01-01T00:00:00+05:00', ends_at: '2099-01-01T00:00:00+05:00'
+  });
+  assert.equal(noSource.source_url, null);
   await api('POST', `/company/promotions/${promotionId}/submit`, 403, company.token);
   await api('PATCH', `/admin/companies/${companyId}/status`, 200, admin.token, { status: 'approved' });
   await api('POST', `/company/promotions/${promotionId}/submit`, 200, company.token);
@@ -111,8 +116,21 @@ test('catalog, review rating and complaint moderation', {
       status: 'approved', admin_comment: 'Confirmed on review'
     }
   )));
-  await api('GET', '/company/dashboard', 403, company.token);
+  assert.equal((await api('GET', '/company/dashboard', 200, company.token)).company.status, 'blocked');
+  await api('POST', `/company/promotions/${promotionId}/finish`, 403, company.token);
   await api('GET', `/promotions/${promotionId}`, 404);
+  // Участник и автор жалобы по-прежнему видят акцию заблокированной компании, посторонний — нет
+  assert.equal((await api('GET', `/promotions/${promotionId}`, 200, people[0].token)).company_blocked, true);
+  assert.ok(!(await api('GET', '/promotions', 200, people[2].token)).some((item) => item.id === promotionId));
+  // По ссылке акцию открывают также администратор и компания-владелец
+  assert.equal((await api('GET', `/promotions/${promotionId}`, 200, admin.token)).is_public, false);
+  await api('GET', `/promotions/${promotionId}`, 200, company.token);
+  await api('GET', `/promotions/${noSource.id}`, 200, company.token);
+  await api('GET', `/promotions/${noSource.id}`, 404, people[0].token);
+  const stranger = await api('POST', '/auth/register/user', 201, null, {
+    email: 'stranger@example.test', full_name: 'Stranger', password
+  });
+  await api('GET', `/promotions/${promotionId}`, 404, stranger.token);
   const dashboard = await api('GET', '/user/dashboard', 200, people[0].token);
   assert.equal(dashboard.review_count, 1);
   assert.equal(dashboard.reports[0].admin_comment, 'Confirmed on review');

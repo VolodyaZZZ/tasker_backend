@@ -3,13 +3,14 @@ import multer from 'multer';
 import sharp from 'sharp';
 import { randomUUID } from 'node:crypto';
 import { unlink, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { query, transaction } from './db.js';
+import { imageUpload, replaceImage, uploadsDir } from './images.js';
 import { publicPromotion } from './public.js';
 import { HttpError, choice, first, id, page, rating, string } from './validation.js';
 
 export const userRoutes = Router();
-export const uploadsDir = resolve(process.env.UPLOADS_DIR || 'uploads');
+export { uploadsDir };
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 2, fieldSize: 12000 }
@@ -28,13 +29,20 @@ userRoutes.get('/dashboard', async (req, res) => {
            JOIN companies c ON c.id = p.company_id
            LEFT JOIN reviews r ON r.participation_id = pt.id
            WHERE pt.user_id = $1 ORDER BY pt.joined_at DESC, pt.id DESC LIMIT $2 OFFSET $3`, pagination),
-    query(`SELECT id, promotion_id, reason_type, description, status, admin_comment, created_at
-           FROM reports WHERE reporter_id = $1 ORDER BY id DESC LIMIT $2 OFFSET $3`, pagination),
+    query(`SELECT rp.id, rp.promotion_id, rp.reason_type, rp.description, rp.status, rp.admin_comment, rp.created_at,
+                  p.title AS promotion_title, p.description AS promotion_description, c.name AS company_name
+           FROM reports rp JOIN promotions p ON p.id = rp.promotion_id
+           JOIN companies c ON c.id = p.company_id
+           WHERE rp.reporter_id = $1 ORDER BY rp.id DESC LIMIT $2 OFFSET $3`, pagination),
     query(`SELECT count(*)::integer AS participation_count, count(r.id)::integer AS review_count,
                   (SELECT count(*)::integer FROM reports WHERE reporter_id = $1) AS report_count
            FROM participations pt LEFT JOIN reviews r ON r.participation_id = pt.id WHERE pt.user_id = $1`, [req.account.id])
   ]);
   res.json({ user: req.account, ...first(counts), activity: activity.rows, reports: reports.rows });
+});
+
+userRoutes.put('/avatar', imageUpload.single('photo'), async (req, res) => {
+  res.json({ avatar_path: await replaceImage(req.file, { table: 'users', column: 'avatar_path', ownerId: req.account.id }) });
 });
 
 async function lockPublicPromotion(client, promotionId, startedOnly) {
@@ -90,6 +98,19 @@ userRoutes.post('/promotions/:id/reviews', upload.single('photo'), async (req, r
     throw error;
   });
   res.status(201).json(result);
+});
+
+// Участник может изменить свою жалобу, пока администратор её не рассмотрел.
+userRoutes.put('/promotions/:id/reports', async (req, res) => {
+  const promotionId = id(req.params.id);
+  const body = req.body ?? {};
+  const reason = choice(body.reason_type, 'reason_type', reportReasons);
+  const description = string(body.description, 'description', 5000, 10);
+  res.json(first(await query(
+    `UPDATE reports SET reason_type = $3, description = $4
+     WHERE promotion_id = $1 AND reporter_id = $2 AND status = 'open' RETURNING *`,
+    [promotionId, req.account.id, reason, description]
+  )));
 });
 
 userRoutes.post('/promotions/:id/reports', async (req, res) => {

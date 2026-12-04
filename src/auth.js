@@ -4,8 +4,8 @@ import jwt from 'jsonwebtoken';
 import { query } from './db.js';
 import { HttpError, bin, email, optional, password, string } from './validation.js';
 
-const selectUser = 'id, email, role, full_name, phone, is_blocked';
-const selectCompany = 'id, email, name, bin, contact_phone, status';
+const selectUser = 'id, email, role, full_name, phone, avatar_path';
+const selectCompany = 'id, email, name, bin, contact_phone, status, logo_path';
 const dummyHash = bcrypt.hashSync('invalid-account-password', 12);
 
 export const authRoutes = Router();
@@ -80,26 +80,40 @@ authRoutes.post('/login', async (req, res) => {
   if (!match) throw new HttpError(401, 'Invalid credentials');
 
   const { password_hash, ...account } = match.record;
-  if (account.is_blocked || account.status === 'blocked') throw new HttpError(403, 'Account blocked');
   res.json(session(account, match.role));
 });
 
+function readClaims(req) {
+  const header = req.get('authorization') ?? '';
+  if (!header.startsWith('Bearer ')) return null;
+  try {
+    return jwt.verify(header.slice(7), process.env.JWT_SECRET, { algorithms: ['HS256'], issuer: 'tasker' });
+  } catch {
+    return null;
+  }
+}
+
+// Для публичных маршрутов: кто смотрит (роль и id) или null (гость, плохой токен).
+export function viewer(req) {
+  const claims = readClaims(req);
+  return claims ? { role: claims.role, id: Number(claims.sub) } : null;
+}
+
+// Для публичных маршрутов: id вошедшего участника или null (гость, другая роль, плохой токен).
+export function viewerUserId(req) {
+  const claims = readClaims(req);
+  return claims?.role === 'user' ? Number(claims.sub) : null;
+}
+
 export function requireRole(...roles) {
   return async (req, res, next) => {
-    const header = req.get('authorization') ?? '';
-    let claims;
-    try {
-      if (!header.startsWith('Bearer ')) throw new Error();
-      claims = jwt.verify(header.slice(7), process.env.JWT_SECRET, { algorithms: ['HS256'], issuer: 'tasker' });
-    } catch {
-      throw new HttpError(401, 'Invalid or missing token');
-    }
+    const claims = readClaims(req);
+    if (!claims) throw new HttpError(401, 'Invalid or missing token');
     if (!roles.includes(claims.role)) throw new HttpError(403, 'Access denied');
     const { rows: [account] } = claims.role === 'company'
       ? await query(`SELECT ${selectCompany} FROM companies WHERE id = $1`, [claims.sub])
       : await query(`SELECT ${selectUser} FROM users WHERE id = $1 AND role = $2`, [claims.sub, claims.role]);
     if (!account) throw new HttpError(401, 'Account unavailable');
-    if (account.is_blocked || account.status === 'blocked') throw new HttpError(403, 'Account blocked');
     req.account = { ...account, role: claims.role };
     next();
   };

@@ -1,14 +1,17 @@
 import { Router } from 'express';
 import { query, transaction } from './db.js';
+import { imageUpload, replaceImage } from './images.js';
 import { HttpError, first, id, optional, page, string } from './validation.js';
 
 export const companyRoutes = Router();
 
 function promotionBody(body = {}) {
   const address = typeof body.address === 'string' ? body.address.trim() : body.address;
-  const source = string(body.source_url, 'source_url', 2048);
-  const url = URL.parse(source);
-  if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
+  // Источник необязателен: пустой сохраняется как NULL, заполненный проверяется.
+  const raw = typeof body.source_url === 'string' ? body.source_url.trim() : body.source_url;
+  const source = optional(raw, 'source_url', 2048);
+  const url = source === null ? null : URL.parse(source);
+  if (source !== null && (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password)) {
     throw new HttpError(400, 'Source URL must use HTTP or HTTPS');
   }
   const dates = ['starts_at', 'ends_at'].map((field) => {
@@ -20,15 +23,20 @@ function promotionBody(body = {}) {
   });
   return [
     string(body.title, 'title', 200), string(body.description, 'description', 10000),
-    optional(body.conditions, 'conditions', 10000), optional(address, 'address', 500) ?? 'онлайн', url.href, ...dates,
+    optional(body.conditions, 'conditions', 10000), optional(address, 'address', 500) ?? 'онлайн', url?.href ?? null, ...dates,
     optional(body.reward, 'reward', 200)
   ];
+}
+
+// Заблокированная компания видит свой кабинет, но ничего не может менять.
+function assertNotBlocked(company) {
+  if (company.status === 'blocked') throw new HttpError(403, 'Company blocked');
 }
 
 function changePromotion(req, work) {
   return transaction(async (client) => {
     const company = first(await client.query('SELECT status FROM companies WHERE id = $1 FOR NO KEY UPDATE', [req.account.id]));
-    if (company.status === 'blocked') throw new HttpError(403, 'Account blocked');
+    assertNotBlocked(company);
     return work(client, company.status);
   });
 }
@@ -47,6 +55,28 @@ companyRoutes.get('/dashboard', async (req, res) => {
     query('SELECT * FROM v_reviews WHERE company_id = $1 ORDER BY created_at DESC, id DESC LIMIT 10', [req.account.id])
   ]);
   res.json({ company: req.account, ...first(stats), report_block_threshold: 3, promotions: promotions.rows, recent_reviews: reviews.rows });
+});
+
+// Одобренные администратором жалобы на акции компании. is_public — открывается ли страница акции в каталоге.
+companyRoutes.get('/reports', async (req, res) => {
+  const { rows } = await query(
+    `SELECT r.id, r.reason_type, r.description, r.admin_comment, r.created_at, u.full_name AS reporter_name,
+       p.id AS promotion_id, p.title AS promotion_title, p.description AS promotion_description,
+       (c.status = 'approved' AND p.status IN ('approved', 'finished')) AS is_public
+     FROM reports r JOIN promotions p ON p.id = r.promotion_id JOIN companies c ON c.id = p.company_id
+     JOIN users u ON u.id = r.reporter_id
+     WHERE p.company_id = $1 AND r.status = 'approved'
+     ORDER BY r.created_at DESC, r.id DESC LIMIT $2 OFFSET $3`, [req.account.id, ...page(req.query)]
+  );
+  res.json(rows);
+});
+
+companyRoutes.put('/logo', imageUpload.single('photo'), async (req, res) => {
+  res.json({
+    logo_path: await replaceImage(req.file, {
+      table: 'companies', column: 'logo_path', ownerId: req.account.id, assertAllowed: assertNotBlocked
+    })
+  });
 });
 
 companyRoutes.post('/promotions', async (req, res) => {
